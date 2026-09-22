@@ -25,6 +25,8 @@ COPY assets/tideways.ini /usr/local/etc/php/conf.d/tideways.ini
 COPY assets/docker-php-ext-xdebug.ini /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini
 # Add guzzle securiry requirements.
 COPY assets/docker-php-ext-guzzle.ini /usr/local/etc/php/conf.d/docker-php-ext-guzzle.ini
+# Raise memory/upload/post limits for local dev (see assets/docker-php-memory.ini).
+COPY assets/docker-php-memory.ini /usr/local/etc/php/conf.d/30-docker-php-memory.ini
 
 # SSL for Apache2
 COPY assets/certs/ /etc/ssl/certs/

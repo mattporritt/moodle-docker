@@ -199,6 +199,11 @@ bin/moodle-docker-instance rm moodle3 --purge  # also delete volumes/database
 - **`https://webserverN/` hangs or is refused though the container is up** —
   the `pf` redirect is not loaded: check `sudo pfctl -a moodledocker -s nat`,
   reload with `sudo /usr/local/sbin/moodledocker-pf`, or re-run `pf-setup --apply`.
+- **`https://webserverN/` redirects to a different host or port (e.g. `:8445`)
+  and fails to connect** — Moodle builds redirects from `$CFG->wwwroot`. A
+  hand-edited `config.php` in the checkout has a stale value; it must be exactly
+  `"https://{$webhostname}"` with no port (see `config.docker-template.php`).
+  Run `diff config.docker-template.php <checkout>/config.php` to spot drift.
 - **Port binding fails on `up` after a reboot** — the loopback alias is gone;
   re-add it (`sudo ifconfig lo0 alias 127.0.0.N up`) or install the launchd
   plist (step 3 above).

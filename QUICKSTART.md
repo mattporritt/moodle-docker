@@ -17,6 +17,11 @@ default instance. The agent harnesses (`claude/`, `codex/`, `copilot/`,
 `gemini/` inside each checkout) set the variable automatically, so their
 `./bin/*` wrappers always talk to their own checkout's containers.
 
+On macOS, Docker Desktop cannot publish port 443 per loopback IP, so every
+non-default instance publishes its webserver on a high port (`10000 + index`)
+and a `pf` redirect maps `127.0.0.N:443` to it. The URLs stay
+`https://webserverN/` with no port. One-time setup: `bin/moodle-docker-instance pf-setup --apply`.
+
 ## Start up an instance
 
 ```bash
@@ -121,7 +126,14 @@ sudo cp instances/moodle3/loopback.plist /Library/LaunchDaemons/com.moodledocker
 sudo launchctl load /Library/LaunchDaemons/com.moodledocker.loopback.moodle3.plist
 ```
 
-4. Start it and install Moodle:
+4. Redirect port 443 to the instance (macOS; needs sudo, safe to re-run). This
+   installs a boot-time LaunchDaemon, so it survives reboots and macOS updates:
+
+```bash
+bin/moodle-docker-instance pf-setup --apply
+```
+
+5. Start it and install Moodle:
 
 ```bash
 MOODLE_DOCKER_INSTANCE=moodle3 bin/moodle-docker-compose up -d
@@ -180,6 +192,13 @@ bin/moodle-docker-instance rm moodle3 --purge  # also delete volumes/database
 - **`https://webserverN/` does not resolve** — the `/etc/hosts` entry or
   loopback alias is missing: `bin/moodle-docker-instance network-setup <name>`
   prints the required commands.
+- **`listen tcp4 0.0.0.0:443: bind: address already in use`** — an instance is
+  publishing 443 directly. Only the default instance should; others need
+  `MOODLE_DOCKER_WEB_TLS_PORT` in `instances/<name>/.env` (`create` sets it),
+  then recreate that webserver and run `bin/moodle-docker-instance pf-setup --apply`.
+- **`https://webserverN/` hangs or is refused though the container is up** —
+  the `pf` redirect is not loaded: check `sudo pfctl -a moodledocker -s nat`,
+  reload with `sudo /usr/local/sbin/moodledocker-pf`, or re-run `pf-setup --apply`.
 - **Port binding fails on `up` after a reboot** — the loopback alias is gone;
   re-add it (`sudo ifconfig lo0 alias 127.0.0.N up`) or install the launchd
   plist (step 3 above).

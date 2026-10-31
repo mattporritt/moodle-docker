@@ -23,7 +23,7 @@ services:
       MOODLE_DOCKER_WEB_HOSTNAME: "${MOODLE_DOCKER_WEB_HOSTNAME:-webserver}"
       PHP_IDE_CONFIG: "serverName=moodle-local"
     ports:
-      - "${MOODLE_DOCKER_BIND_IP:-127.0.0.1}:443:443"
+      - "${MOODLE_DOCKER_BIND_IP:-127.0.0.1}:${MOODLE_DOCKER_WEB_TLS_PORT:-443}:443"
     networks:
       default:
         aliases:

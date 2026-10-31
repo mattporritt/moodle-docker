@@ -278,7 +278,8 @@ For a copy-paste command reference (start/stop/teardown, install, adding an inst
 * The base `.env` describes the default instance (`~/projects/moodle`, project `moodlemaster`, hostnames `webserver`/`keycloak`) and is unchanged.
 * Extra instances live in `instances/<name>/` (gitignored): an `.env` overlay, per-instance TLS certs, and private Keycloak state.
 * Instance selection happens through the `MOODLE_DOCKER_INSTANCE` environment variable. The bin scripts load the base `.env`, then overlay `instances/$MOODLE_DOCKER_INSTANCE/.env` on top. When the variable is unset (or names the default instance) behaviour is identical to a single-instance setup. The agent harness wrappers (claude/codex/copilot/gemini `bin/*`) export it automatically from their checkout folder name.
-* **Networking:** every instance binds its published ports to its own loopback IP — the default instance owns `127.0.0.1`, instance 2 owns `127.0.0.2`, and so on. Because each instance has its own IP, all instances keep the *same* ports (443, 8080, 8443, 1234, 5433). `/etc/hosts` maps each instance's hostnames to its IP. This keeps URLs identical inside and outside Docker (e.g. `https://keycloak2:8443` works from your browser *and* from the Moodle container), which is what makes Keycloak OIDC issuer URLs consistent — a requirement for SSO. Inside Docker, each instance gets its own network and subnet (`172.32.238.0/24`, `172.32.239.0/24`, ...), and the webserver/keycloak services carry their instance hostname as a network alias.
+* **Networking:** every instance binds its published ports to its own loopback IP — the default instance owns `127.0.0.1`, instance 2 owns `127.0.0.2`, and so on. Because each instance has its own IP, all instances keep the *same* ports (8080, 8443, 1234, 5433, and 443 as seen by the browser — see the next bullet). `/etc/hosts` maps each instance's hostnames to its IP. This keeps URLs identical inside and outside Docker (e.g. `https://keycloak2:8443` works from your browser *and* from the Moodle container), which is what makes Keycloak OIDC issuer URLs consistent — a requirement for SSO. Inside Docker, each instance gets its own network and subnet (`172.32.238.0/24`, `172.32.239.0/24`, ...), and the webserver/keycloak services carry their instance hostname as a network alias.
+* **Port 443 and `pf` (macOS):** Docker Desktop for Mac binds privileged host ports (below 1024) on *all* interfaces and ignores the bind IP, so two instances cannot both publish `:443` (the second fails with `listen tcp4 0.0.0.0:443: bind: address already in use`). The default instance still publishes 443 directly. Every other instance publishes its webserver on an unprivileged host port instead (`MOODLE_DOCKER_WEB_TLS_PORT`, `10000 + index`, e.g. `10002` for `moodle2`), and a `pf` redirect rule sends `127.0.0.N:443` to it. Browser URLs therefore stay `https://webserver2/` with no port. Set the redirect up with `bin/moodle-docker-instance pf-setup --apply` (see "Creating an instance").
 * TLS certs for new instances are signed by the same root CA you already trust, so no extra browser/keychain setup is needed.
 * All instances share the `mattp:moodle_dev` image — no per-instance rebuild.
 
@@ -310,7 +311,13 @@ sudo launchctl load /Library/LaunchDaemons/com.moodledocker.loopback.moodle2.pli
 ```
 (Re-print these steps any time with `bin/moodle-docker-instance network-setup moodle2`.)
 
-4. Start and install as usual, selecting the instance:
+4. Redirect port 443 for the instance (needs sudo; see "Port 443 and `pf`" above):
+```
+bin/moodle-docker-instance pf-setup --apply
+```
+This writes a `pf` anchor containing one `rdr` rule per instance (`127.0.0.2:443 -> 127.0.0.2:10002`), a root-owned loader at `/usr/local/sbin/moodledocker-pf`, and a LaunchDaemon (`/Library/LaunchDaemons/com.moodledocker.pf.plist`) that loads the rules and enables `pf` at boot. `/etc/pf.conf` is not edited, so the redirect survives reboots and macOS updates. Run it again whenever you add an instance; run it without `--apply` to preview the rules. If `https://webserver2/` stops responding, check `sudo pfctl -a moodledocker -s nat`, or reload with `sudo /usr/local/sbin/moodledocker-pf`.
+
+5. Start and install as usual, selecting the instance:
 ```
 MOODLE_DOCKER_INSTANCE=moodle2 bin/moodle-docker-compose up -d
 MOODLE_DOCKER_INSTANCE=moodle2 bin/moodle-docker-compose exec webserver php public/admin/cli/install_database.php --agree-license --fullname="Moodle 2" --shortname="docker_moodle2" --summary="Moodle dev site" --adminpass="test" --adminemail="you@gmail.com"
@@ -414,6 +421,7 @@ When you change them, use `bin/moodle-docker-compose down && bin/moodle-docker-c
 | `MOODLE_DOCKER_BEHAT_PARALLEL`           | no        | positive integer                      | `4`           | Default parallel worker count for Behat Grid mode                            |
 | `MOODLE_DOCKER_INSTANCE`                 | no        | instance name                         | not set       | Selects an instance overlay from `instances/<name>/.env` (see Multiple Instances) |
 | `MOODLE_DOCKER_BIND_IP`                  | no        | loopback IP                           | `127.0.0.1`   | Host IP that all published ports bind to (per-instance loopback alias)       |
+| `MOODLE_DOCKER_WEB_TLS_PORT`             | no        | port number                           | `443`         | Host port the webserver's 443 is published on. Non-default instances use `10000+index` and rely on the `pf` redirect (`pf-setup`) |
 | `MOODLE_DOCKER_WEB_HOSTNAME`             | no        | hostname                              | `webserver`   | Instance web hostname; network alias and `$CFG->wwwroot` host                |
 | `MOODLE_DOCKER_KEYCLOAK_HOSTNAME`        | no        | hostname                              | `keycloak`    | Instance Keycloak hostname; network alias                                    |
 | `MOODLE_DOCKER_SUBNET`                   | no        | CIDR subnet                           | `172.32.238.0/24` | Docker network subnet for the instance                                   |

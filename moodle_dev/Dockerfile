@@ -53,8 +53,14 @@ RUN update-ca-certificates
 #
 # PHP_SAPI=mod_php: opt out back to the previous mod_php + mpm_prefork setup (no HTTP/2).
 # Rebuild with `--build-arg PHP_SAPI=mod_php` to use this path.
+#
+# PHP_VERSION is left unset by default and auto-detected below from the base image's own
+# `php -v` at build time, rather than hardcoded: moodlehq/moodle-php-apache:8.3 is a floating
+# tag that gets rebuilt with newer 8.3.x patch releases, and a hardcoded version here previously
+# drifted out of sync with it (mod_php CLI became 8.3.33 while the fpm SAPI stayed pinned to a
+# hardcoded 8.3.32), which Moodle's PHPUnit environment check correctly refused to run under.
 ARG PHP_SAPI=fpm
-ARG PHP_VERSION=8.3.32
+ARG PHP_VERSION=
 
 COPY assets/443-default.conf /tmp/443-default.mod_php.conf
 COPY assets/http2/443-http2.conf /tmp/443-default.fpm.conf
@@ -65,10 +71,11 @@ RUN chmod +x /usr/local/bin/docker-entrypoint-http2.sh
 
 RUN set -eux; \
     if [ "$PHP_SAPI" = "fpm" ]; then \
+        php_version="${PHP_VERSION:-$(php -r 'echo PHP_VERSION;')}"; \
         apt-get update && apt-get install -y --no-install-recommends \
             bison libxml2-dev libssl-dev libargon2-dev libsqlite3-dev \
             libcurl4-openssl-dev libonig-dev libreadline-dev libsodium-dev; \
-        curl -fsSL "https://www.php.net/distributions/php-${PHP_VERSION}.tar.gz" -o /tmp/php.tar.gz; \
+        curl -fsSL "https://www.php.net/distributions/php-${php_version}.tar.gz" -o /tmp/php.tar.gz; \
         mkdir /tmp/php-src; \
         tar -xzf /tmp/php.tar.gz -C /tmp/php-src --strip-components=1; \
         cd /tmp/php-src; \

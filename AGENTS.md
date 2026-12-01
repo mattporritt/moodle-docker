@@ -16,6 +16,7 @@ Important components:
 - `selenium.*.yml` and `selenium.grid.yml` select browser test services for Behat.
 - `moodle-app*.yml` adds Moodle app testing services when Chrome and app variables are set.
 - `service.mail.yml`, `matrix-mock.yml`, `bbb-mock.yml`, `mlbackend.yml`, and `phpunit-external-services.yml` add optional support services.
+- `assets/web/*.conf` are Apache config files mounted into the webserver's `conf-enabled/` by `base.yml`; `apache2_authorization.conf` forwards the `Authorization` header to PHP (needed by php-fpm for OAuth/bearer/Basic auth).
 - `moodle_dev/Dockerfile` builds the local `mattp:moodle_dev` Apache/PHP image used by `base.yml`.
 - `config.docker-template.php` is copied into the Moodle checkout as `config.php`.
 - `tests/*.sh` are CI-oriented setup, test, and teardown wrappers.

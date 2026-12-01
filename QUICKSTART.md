@@ -207,6 +207,14 @@ bin/moodle-docker-instance rm moodle3 --purge  # also delete volumes/database
 - **Port binding fails on `up` after a reboot** — the loopback alias is gone;
   re-add it (`sudo ifconfig lo0 alias 127.0.0.N up`) or install the launchd
   plist (step 3 above).
+- **Signed, bearer-token or Basic-auth requests are rejected (401, or the
+  request never reaches Moodle code)** — PHP is not receiving the
+  `Authorization` header. The webserver mounts
+  `assets/web/apache2_authorization.conf` to forward it; recreate the
+  webserver to pick it up
+  (`MOODLE_DOCKER_INSTANCE=<name> bin/moodle-docker-compose up -d --force-recreate webserver`)
+  and check `ls /etc/apache2/conf-enabled` in the container lists it. See
+  "Authorization header" in the README.
 - **Browser certificate warnings** — trust the root CA:
   `sudo security add-trusted-cert -d -r trustRoot -k "/Library/Keychains/System.keychain" moodle_dev/assets/certs/ca.pem`
   (Firefox needs a separate import; see "SSL Setup" in the README).

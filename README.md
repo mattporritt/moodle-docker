@@ -383,6 +383,26 @@ If you prefer the raw commands, parallel mode is still just Moodle's native para
 `./bin/moodle-docker-compose exec webserver php public/admin/tool/behat/cli/init.php --parallel=4`<br/>
 `./bin/moodle-docker-compose exec -u www-data webserver php public/admin/tool/behat/cli/run.php --tags='@javascript'`
 
+# Authorization header
+The webserver forwards the HTTP `Authorization` header to PHP on every instance. The default php-fpm build uses `mod_proxy_fcgi`, which drops that header unless `CGIPassAuth On` is set, so anything authenticating with it (OAuth 1.0 signed requests such as LTI 2.0 tool proxy registration, bearer tokens, HTTP Basic auth from external tools) would be rejected before reaching Moodle code.
+
+The setting lives in `assets/web/apache2_authorization.conf` and is mounted into the webserver's `conf-enabled/` by `base.yml`, next to `apache2_faildumps.conf`. It is a mounted file, not part of the image, so no image rebuild is needed: after pulling this change, recreate each instance's webserver:
+
+```bash
+bin/moodle-docker-compose up -d --force-recreate webserver
+MOODLE_DOCKER_INSTANCE=moodle2 bin/moodle-docker-compose up -d --force-recreate webserver
+```
+
+It is safe for development and test use because no Apache-level authentication is configured, and it is harmless under the `mod_php` build.
+
+To check it, put a one-line script in the Moodle checkout's `public/` directory, call it with a header, and remove it afterwards:
+
+```bash
+echo '<?php echo $_SERVER["HTTP_AUTHORIZATION"] ?? "missing";' > ~/projects/moodle/public/_authprobe.php
+curl -sk -H 'Authorization: Bearer abc' https://webserver/_authprobe.php   # Bearer abc
+rm ~/projects/moodle/public/_authprobe.php
+```
+
 # Mailpit
 Mailpit is an email-testing tool with a fake SMTP server underneath. It captures outgoing emails sent to it and provides a web interface for viewing them during development and tests.
 

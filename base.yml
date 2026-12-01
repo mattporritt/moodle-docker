@@ -6,6 +6,7 @@ services:
     volumes:
       - "${MOODLE_DOCKER_WWWROOT}:/var/www/html"
       - "${ASSETDIR}/web/apache2_faildumps.conf:/etc/apache2/conf-enabled/apache2_faildumps.conf"
+      - "${ASSETDIR}/web/apache2_authorization.conf:/etc/apache2/conf-enabled/apache2_authorization.conf"
       # Instance TLS leaf certs mounted as individual files so the image's
       # baked-in CA bundle (/etc/ssl/certs/ca-certificates.crt) stays visible.
       - "${MOODLE_DOCKER_CERTS_DIR:-./moodle_dev/assets/certs}/webserver.crt:/etc/ssl/certs/webserver.crt"

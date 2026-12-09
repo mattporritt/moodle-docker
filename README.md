@@ -444,6 +444,8 @@ When you change them, use `bin/moodle-docker-compose down && bin/moodle-docker-c
 | `MOODLE_DOCKER_WEB_TLS_PORT`             | no        | port number                           | `443`         | Host port the webserver's 443 is published on. Non-default instances use `10000+index` and rely on the `pf` redirect (`pf-setup`) |
 | `MOODLE_DOCKER_WEB_HOSTNAME`             | no        | hostname                              | `webserver`   | Instance web hostname; network alias and `$CFG->wwwroot` host                |
 | `MOODLE_DOCKER_KEYCLOAK_HOSTNAME`        | no        | hostname                              | `keycloak`    | Instance Keycloak hostname; network alias                                    |
+| `MOODLE_DOCKER_WEB_ALIAS`                | no        | hostname                              | `webserver`   | Second network alias (the pre-`.test` name) so old URLs keep resolving       |
+| `MOODLE_DOCKER_KEYCLOAK_ALIAS`           | no        | hostname                              | `keycloak`    | Second Keycloak network alias (the pre-`.test` name)                         |
 | `MOODLE_DOCKER_SUBNET`                   | no        | CIDR subnet                           | `172.32.238.0/24` | Docker network subnet for the instance                                   |
 | `MOODLE_DOCKER_GATEWAY`                  | no        | IP address                            | `172.32.238.1`| Docker network gateway for the instance                                      |
 | `MOODLE_DOCKER_CERTS_DIR`                | no        | path                                  | `./moodle_dev/assets/certs` | Directory holding the instance's TLS leaf certs                 |

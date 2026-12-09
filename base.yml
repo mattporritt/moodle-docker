@@ -29,6 +29,7 @@ services:
       default:
         aliases:
           - "${MOODLE_DOCKER_WEB_HOSTNAME:-webserver}"
+          - "${MOODLE_DOCKER_WEB_ALIAS:-webserver}"
   exttests:
     image: moodlehq/moodle-exttests
     volumes:
@@ -48,6 +49,7 @@ services:
       default:
         aliases:
           - "${MOODLE_DOCKER_KEYCLOAK_HOSTNAME:-keycloak}"
+          - "${MOODLE_DOCKER_KEYCLOAK_ALIAS:-keycloak}"
     environment:
       KEYCLOAK_ADMIN: "${KEYCLOAK_ADMIN}"
       KEYCLOAK_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD}"

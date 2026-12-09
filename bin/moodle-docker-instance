@@ -35,6 +35,9 @@ Commands:
         --purge also removes the instance's docker volumes.
   network-setup <name> [--apply]
         Print (or apply with --apply) the loopback alias + /etc/hosts steps.
+  migrate-hostnames <name>
+        Switch an existing instance (or the default) to webserver<N>.test /
+        keycloak<N>.test, keeping the old names as cert SANs and aliases.
   pf-setup [--apply]
         Generate the macOS pf redirect (127.0.0.N:443 -> MOODLE_DOCKER_WEB_TLS_PORT)
         for every instance. Required because Docker Desktop cannot publish :443 per
@@ -93,8 +96,10 @@ read_ca_passphrase() {
 # Generate a leaf certificate signed by the shared CA.
 # The output file name is canonical (webserver/keycloak) so the baked-in Apache
 # vhost and keycloak.conf paths keep working; only the SAN differs per instance.
-generate_cert() { # hostname outdir outname
+generate_cert() { # hostname outdir outname [extra-san ...]
     local host="$1" outdir="$2" outname="$3"
+    shift 3
+    local san i=2
     local extfile="${outdir}/${outname}.ext"
 
     openssl genrsa -out "${outdir}/${outname}.key" 2048 2>/dev/null
@@ -108,6 +113,10 @@ subjectAltName = @alt_names
 [alt_names]
 DNS.1 = ${host}
 EOF
+    for san in "$@"; do
+        echo "DNS.${i} = ${san}" >> "${extfile}"
+        i=$((i + 1))
+    done
     echo "Signing certificate for ${host}"
     openssl x509 -req -in "${outdir}/${outname}.csr" \
         -CA "${CERTSRC}/ca.pem" -CAkey "${CERTSRC}/ca.key" -CAcreateserial \
@@ -217,7 +226,7 @@ cmd_create() {
         exit 1
     fi
 
-    local sfx bindip subnet gateway project webhost kchost idir tlsport
+    local sfx bindip subnet gateway project webhost kchost weblegacy kclegacy idir tlsport
     sfx="$(instance_suffix "${name}")"
     bindip="127.0.0.${index}"
     # Docker Desktop for Mac binds privileged host ports (<1024) on ALL interfaces,
@@ -227,8 +236,12 @@ cmd_create() {
     subnet="172.32.$((237 + index)).0/24"
     gateway="172.32.$((237 + index)).1"
     project="moodlemaster${sfx}"
-    webhost="webserver${sfx}"
-    kchost="keycloak${sfx}"
+    # .test is reserved (RFC 6761), so Moodle treats it as a local development
+    # host. The old short names stay as extra cert SANs and network aliases.
+    webhost="webserver${sfx}.test"
+    kchost="keycloak${sfx}.test"
+    weblegacy="webserver${sfx}"
+    kclegacy="keycloak${sfx}"
     idir="${INSTANCEDIR}/${name}"
 
     echo "Creating instance '${name}':"
@@ -256,15 +269,17 @@ COMPOSE_PROJECT_NAME=${project}
 MOODLE_DOCKER_BIND_IP=${bindip}
 MOODLE_DOCKER_WEB_TLS_PORT=${tlsport}
 MOODLE_DOCKER_WEB_HOSTNAME=${webhost}
+MOODLE_DOCKER_WEB_ALIAS=${weblegacy}
 MOODLE_DOCKER_KEYCLOAK_HOSTNAME=${kchost}
+MOODLE_DOCKER_KEYCLOAK_ALIAS=${kclegacy}
 MOODLE_DOCKER_SUBNET=${subnet}
 MOODLE_DOCKER_GATEWAY=${gateway}
 MOODLE_DOCKER_CERTS_DIR=${idir}/certs
 MOODLE_DOCKER_KEYCLOAK_DATA_DIR=${idir}/keycloak/data
 EOF
 
-    generate_cert "${webhost}" "${idir}/certs" "webserver"
-    generate_cert "${kchost}" "${idir}/certs" "keycloak"
+    generate_cert "${webhost}" "${idir}/certs" "webserver" "${weblegacy}"
+    generate_cert "${kchost}" "${idir}/certs" "keycloak" "${kclegacy}"
     # Keycloak serves TLS from this dir; give it the CA too so the chain is complete.
     cp "${CERTSRC}/ca.pem" "${idir}/certs/ca.pem"
 
@@ -397,6 +412,81 @@ cmd_network_setup() {
     fi
 }
 
+# Move an existing instance to .test hostnames, keeping the old names as cert
+# SANs and network aliases. The default instance (no overlay) edits the base .env.
+cmd_migrate_hostnames() {
+    local name="${1:-}"
+    [ -n "${name}" ] || usage
+
+    local envfile idir certdir realm="" sfx webhost kchost weblegacy kclegacy bindip
+    if [ "${name}" = "$(default_instance_name)" ]; then
+        envfile="${basedir}/.env"
+        certdir="${CERTSRC}"
+        sfx=""
+        bindip="127.0.0.1"
+    else
+        idir="${INSTANCEDIR}/${name}"
+        envfile="${idir}/.env"
+        if [ ! -f "${envfile}" ]; then
+            echo "Error: no such instance '${name}' (${envfile} not found)." >&2
+            exit 1
+        fi
+        certdir="${idir}/certs"
+        realm="${idir}/keycloak/data/import/realm.json"
+        sfx="$(instance_suffix "${name}")"
+        bindip="$(read_var "${envfile}" MOODLE_DOCKER_BIND_IP)"
+    fi
+
+    weblegacy="$(read_var "${envfile}" MOODLE_DOCKER_WEB_ALIAS)"
+    kclegacy="$(read_var "${envfile}" MOODLE_DOCKER_KEYCLOAK_ALIAS)"
+    if [ -n "${weblegacy}" ]; then
+        echo "Instance '${name}' already uses .test hostnames; nothing to do."
+        return
+    fi
+    weblegacy="$(read_var "${envfile}" MOODLE_DOCKER_WEB_HOSTNAME)"
+    kclegacy="$(read_var "${envfile}" MOODLE_DOCKER_KEYCLOAK_HOSTNAME)"
+    [ -n "${weblegacy}" ] || weblegacy="webserver"
+    [ -n "${kclegacy}" ] || kclegacy="keycloak"
+    webhost="${weblegacy}.test"
+    kchost="${kclegacy}.test"
+
+    read_ca_passphrase
+    echo "Migrating '${name}': ${weblegacy} -> ${webhost}, ${kclegacy} -> ${kchost}"
+
+    # Replace any existing hostname lines, then append the new ones.
+    grep -Ev '^MOODLE_DOCKER_(WEB|KEYCLOAK)_(HOSTNAME|ALIAS)=' "${envfile}" > "${envfile}.new" || true
+    mv "${envfile}.new" "${envfile}"
+    cat >> "${envfile}" <<EOF
+MOODLE_DOCKER_WEB_HOSTNAME=${webhost}
+MOODLE_DOCKER_WEB_ALIAS=${weblegacy}
+MOODLE_DOCKER_KEYCLOAK_HOSTNAME=${kchost}
+MOODLE_DOCKER_KEYCLOAK_ALIAS=${kclegacy}
+EOF
+
+    generate_cert "${webhost}" "${certdir}" "webserver" "${weblegacy}"
+    generate_cert "${kchost}" "${certdir}" "keycloak" "${kclegacy}"
+
+    if [ -n "${realm}" ] && [ -f "${realm}" ]; then
+        sed -i.bak "s|https://${weblegacy}\([/\"]\)|https://${webhost}\1|g" "${realm}"
+        rm -f "${realm}.bak"
+    else
+        echo "Note: update the Keycloak realm redirect URIs for the default instance by hand."
+    fi
+
+    cat <<EOF
+
+Done. Next steps:
+  1. Add the new names to /etc/hosts (keep the old line):
+       sudo sh -c 'echo "${bindip}       ${webhost} ${kchost}" >> /etc/hosts'
+  2. Recreate the containers so the alias and certs apply:
+       MOODLE_DOCKER_INSTANCE=${name} ${basedir}/bin/moodle-docker-compose up -d --force-recreate webserver
+  3. Change \$CFG->wwwroot only through the config.php template (it reads
+     MOODLE_DOCKER_WEB_HOSTNAME). An installed site's issuer, cached URLs and
+     stored absolute links keep the old host until you reinstall or run
+     admin/tool/replace.
+EOF
+}
+
 PF_ANCHOR_NAME="moodledocker"
 PF_ANCHOR_FILE="/etc/pf.anchors/${PF_ANCHOR_NAME}"
 PF_LOADER="/usr/local/sbin/moodledocker-pf"
@@ -495,5 +585,6 @@ case "${command}" in
     rm) cmd_rm "$@" ;;
     network-setup) cmd_network_setup "$@" ;;
     pf-setup) cmd_pf_setup "$@" ;;
+    migrate-hostnames) cmd_migrate_hostnames "$@" ;;
     *) usage ;;
 esac
